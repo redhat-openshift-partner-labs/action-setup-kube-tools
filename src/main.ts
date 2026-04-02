@@ -151,39 +151,31 @@ async function httpGet(url: string): Promise<string> {
           res.statusCode < 400 &&
           res.headers.location
         ) {
-          //// SSRF attach protection (Disabled for now to avoid many allowed domain changes)
-          // Validate redirect location domain to avoid SSRF attack before following it.
-          // Need to add domain names to allow as needed in the future
-          // try {
-          //   const allowedDomains = [
-          //     'github.com',
-          //     'api.github.com',
-          //     'raw.githubusercontent.com',
-          //     'dl.k8s.io',
-          //     'cdn.dl.k8s.io',
-          //     'get.helm.sh',
-          //     'storage.googleapis.com'
-          //   ]
-          //   const redirectUrl = new URL(res.headers.location, url)
-          //   if (!allowedDomains.includes(redirectUrl.hostname)) {
-          //     reject(
-          //       new Error(
-          //         `Redirect to disallowed domain: ${redirectUrl.hostname}`
-          //       )
-          //     )
-          //     return
-          //   }
-          //   httpGet(redirectUrl.toString())
-          //     .then(resolve)
-          //     .catch(reject)
-          // } catch (e) {
-          //   reject(new Error(`Invalid redirect URL: ${res.headers.location}`))
-          // }
-
-          //// Follow the redirect
-          httpGet(res.headers.location)
-            .then(resolve)
-            .catch(reject)
+          // SSRF protection: Validate redirect location domain before following
+          try {
+            const allowedDomains = [
+              'github.com',
+              'api.github.com',
+              'raw.githubusercontent.com',
+              'objects.githubusercontent.com',
+              'dl.k8s.io',
+              'cdn.dl.k8s.io',
+              'get.helm.sh',
+              'storage.googleapis.com'
+            ]
+            const redirectUrl = new URL(res.headers.location, url)
+            if (!allowedDomains.includes(redirectUrl.hostname)) {
+              reject(
+                new Error(
+                  `Redirect to disallowed domain: ${redirectUrl.hostname}`
+                )
+              )
+              return
+            }
+            httpGet(redirectUrl.toString()).then(resolve).catch(reject)
+          } catch (e) {
+            reject(new Error(`Invalid redirect URL: ${res.headers.location}`))
+          }
           return
         }
         if (res.statusCode < 200 || res.statusCode >= 300) {
@@ -379,7 +371,7 @@ async function downloadTool(
   }
 
   const cachedCommand = path.join(cachedToolPath, tool.name)
-  fs.chmodSync(cachedCommand, '777')
+  fs.chmodSync(cachedCommand, '755')
   return cachedCommand
 }
 
@@ -408,14 +400,14 @@ async function run() {
   if (setupTools) {
     setupToolList = setupTools
       .split('\n')
-      .map(function(x) {
+      .map(function (x) {
         return x.trim()
       })
       .filter(x => x !== '')
   }
 
   // eslint-disable-next-line github/array-foreach
-  Tools.forEach(async function(tool) {
+  Tools.forEach(async function (tool) {
     let toolPath = ''
     // By default, the action setup all supported Kubernetes tools, which mean
     // all tools can be setup when setuptools does not have any elements.
